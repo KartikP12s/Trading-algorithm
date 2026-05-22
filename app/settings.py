@@ -38,7 +38,7 @@ class Settings:
     finnhub_api_key = os.getenv("FINNHUB_API_KEY", "")
     alpha_vantage_api_key = os.getenv("ALPHA_VANTAGE_API_KEY", "")
     news_api_key = os.getenv("NEWS_API_KEY", "")
-    request_timeout = 8
+    request_timeout = 4
 
 
 settings = Settings()

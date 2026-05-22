@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import UTC, datetime
+
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -77,3 +80,64 @@ def get_quote(symbol: str) -> dict:
         return agent.market_data.get_quote(symbol.upper()).model_dump()
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/market/snapshot")
+def get_market_snapshot() -> dict:
+    state = store.load()
+    symbols = sorted(
+        {
+            *state["config"].get("watchlist", []),
+            *state.get("positions", {}).keys(),
+        }
+    )
+    quote_models = {}
+    quote_payloads = {}
+    errors = {}
+
+    def fetch_quote(symbol: str):
+        return symbol, agent.market_data.get_quote(symbol)
+
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(symbols)))) as executor:
+        futures = [executor.submit(fetch_quote, symbol) for symbol in symbols]
+        for future in as_completed(futures):
+            try:
+                symbol, quote = future.result()
+                quote_models[symbol] = quote
+                quote_payloads[symbol] = quote.model_dump()
+            except RuntimeError as exc:
+                message = str(exc)
+                missing_symbol = message.split(" for ")[-1].rstrip(".") if " for " in message else "unknown"
+                errors[missing_symbol] = message
+
+    broker.mark_to_market(state, quote_models)
+    state.setdefault("equity_history", []).append(
+        {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "equity": round(float(state.get("equity", 0.0)), 2),
+            "cash": round(float(state.get("cash", 0.0)), 2),
+        }
+    )
+    state["equity_history"] = state["equity_history"][-500:]
+    store.save(state)
+    return {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "quotes": quote_payloads,
+        "errors": errors,
+        "state": state,
+    }
+
+
+@app.get("/api/market/history/{symbol}")
+def get_market_history(
+    symbol: str,
+    range_value: str = Query("1d", alias="range"),
+    interval: str = "1m",
+) -> dict:
+    bars = agent.market_data.get_intraday_history(symbol.upper(), range_value=range_value, interval=interval)
+    return {
+        "symbol": symbol.upper(),
+        "range": range_value,
+        "interval": interval,
+        "bars": [bar.model_dump() for bar in bars],
+    }

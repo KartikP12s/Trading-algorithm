@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
+from threading import Lock
 from urllib.parse import quote_plus
 
 import requests
@@ -15,12 +16,19 @@ class MarketDataProvider:
     def __init__(self) -> None:
         self.session = requests.Session()
         self.session.headers.update({"User-Agent": "TradingAlgorithmAgent/0.1"})
+        self.lock = Lock()
+        self.quote_cache: dict[str, tuple[float, Quote]] = {}
+        self.history_cache: dict[tuple[str, str, str], tuple[float, list[Bar]]] = {}
 
     def get_quote(self, symbol: str) -> Quote:
         symbol = symbol.upper()
+        cached = self._get_cached_quote(symbol)
+        if cached is not None:
+            return cached
         for getter in (self._finnhub_quote, self._alpha_vantage_quote, self._yahoo_quote):
             quote = getter(symbol)
             if quote is not None:
+                self._set_cached_quote(symbol, quote)
                 return quote
         raise RuntimeError(f"No quote provider returned data for {symbol}.")
 
@@ -31,6 +39,64 @@ class MarketDataProvider:
             if bars:
                 return bars
         return []
+
+    def get_intraday_history(self, symbol: str, range_value: str = "1d", interval: str = "1m") -> list[Bar]:
+        symbol = symbol.upper()
+        allowed_ranges = {"1d", "5d", "1mo", "3mo", "6mo", "1y"}
+        allowed_intervals = {"1m", "2m", "5m", "15m", "30m", "60m", "1d"}
+        if range_value not in allowed_ranges:
+            range_value = "1d"
+        if interval not in allowed_intervals:
+            interval = "1m"
+        cache_key = (symbol, range_value, interval)
+        cached = self._get_cached_history(cache_key)
+        if cached is not None:
+            return cached
+        data = self._get_json(
+            f"https://query1.finance.yahoo.com/v8/finance/chart/{quote_plus(symbol)}",
+            {"range": range_value, "interval": interval},
+        )
+        result = (((data or {}).get("chart") or {}).get("result") or [])
+        if not result:
+            return []
+        timestamps = result[0].get("timestamp") or []
+        closes = (((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
+        bars = []
+        for stamp, close in zip(timestamps, closes):
+            if close is None:
+                continue
+            bars.append(Bar(timestamp=datetime.fromtimestamp(stamp, UTC).isoformat(), close=float(close)))
+        bars = bars[-390:]
+        self._set_cached_history(cache_key, bars)
+        return bars
+
+    def _get_cached_quote(self, symbol: str) -> Quote | None:
+        with self.lock:
+            cached = self.quote_cache.get(symbol)
+        if not cached:
+            return None
+        timestamp, quote = cached
+        if time.monotonic() - timestamp <= 2.5:
+            return quote
+        return None
+
+    def _set_cached_quote(self, symbol: str, quote: Quote) -> None:
+        with self.lock:
+            self.quote_cache[symbol] = (time.monotonic(), quote)
+
+    def _get_cached_history(self, cache_key: tuple[str, str, str]) -> list[Bar] | None:
+        with self.lock:
+            cached = self.history_cache.get(cache_key)
+        if not cached:
+            return None
+        timestamp, bars = cached
+        if time.monotonic() - timestamp <= 20:
+            return bars
+        return None
+
+    def _set_cached_history(self, cache_key: tuple[str, str, str], bars: list[Bar]) -> None:
+        with self.lock:
+            self.history_cache[cache_key] = (time.monotonic(), bars)
 
     def _finnhub_quote(self, symbol: str) -> Quote | None:
         if not settings.finnhub_api_key:

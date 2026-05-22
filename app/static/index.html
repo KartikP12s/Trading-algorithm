@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Trading Algorithm AI Agent</title>
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260522-live2" />
   </head>
   <body>
     <main class="shell">
@@ -17,8 +17,16 @@
           <button id="runDry" class="secondary">Dry Run</button>
           <button id="runAgent" class="primary">Run Agent</button>
           <button id="autoRun" class="secondary">Auto Off</button>
+          <button id="liveToggle" class="primary">Live On</button>
         </div>
       </header>
+
+      <nav class="tabs" aria-label="dashboard views">
+        <button class="active" data-view="overview">Overview</button>
+        <button data-view="markets">Markets</button>
+        <button data-view="agent">Agent</button>
+        <button data-view="activity">Activity</button>
+      </nav>
 
       <section class="metrics" aria-label="portfolio metrics">
         <div class="metric">
@@ -34,7 +42,7 @@
           <strong id="pnl">$0</strong>
         </div>
         <div class="metric">
-          <span>Last Run</span>
+          <span>Last Tick</span>
           <strong id="lastRun">Never</strong>
         </div>
       </section>
@@ -80,69 +88,135 @@
         </aside>
 
         <section class="main-grid">
-          <section class="panel chart-panel">
-            <div class="panel-heading">
-              <h2>Equity Curve</h2>
-              <span id="providerStatus">Providers pending</span>
-            </div>
-            <canvas id="equityChart" width="900" height="220"></canvas>
+          <section class="view active" id="view-overview">
+            <section class="terminal-grid">
+              <section class="panel watchlist-panel">
+                <div class="panel-heading">
+                  <h2>Live Watchlist</h2>
+                  <span id="liveStatus">Connecting</span>
+                </div>
+                <div id="watchlistGrid" class="watchlist-grid"></div>
+              </section>
+
+              <section class="panel quote-panel">
+                <div class="panel-heading">
+                  <h2 id="selectedSymbol">SPY</h2>
+                  <span id="selectedProvider">Provider pending</span>
+                </div>
+                <div class="quote-hero">
+                  <div>
+                    <strong id="selectedPrice">$0</strong>
+                    <span id="selectedChange">0.00%</span>
+                  </div>
+                  <div class="chart-ranges" aria-label="chart range">
+                    <button class="active" data-range="1d" data-interval="1m">1D</button>
+                    <button data-range="5d" data-interval="5m">5D</button>
+                    <button data-range="1mo" data-interval="30m">1M</button>
+                    <button data-range="6mo" data-interval="1d">6M</button>
+                  </div>
+                </div>
+                <div class="chart-wrap">
+                  <canvas id="symbolChart" width="1100" height="420"></canvas>
+                  <div id="symbolTooltip" class="chart-tooltip"></div>
+                </div>
+              </section>
+            </section>
+
+            <section class="panel chart-panel">
+              <div class="panel-heading">
+                <h2>Portfolio Equity</h2>
+                <span id="providerStatus">Providers pending</span>
+              </div>
+              <div class="chart-wrap compact">
+                <canvas id="equityChart" width="1100" height="300"></canvas>
+                <div id="equityTooltip" class="chart-tooltip"></div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Positions</h2>
+                <span id="positionCount">0 open</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Qty</th>
+                      <th>Avg</th>
+                      <th>Price</th>
+                      <th>Value</th>
+                      <th>PnL</th>
+                      <th>Weight</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positions"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>Positions</h2>
-              <span id="positionCount">0 open</span>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Symbol</th>
-                    <th>Qty</th>
-                    <th>Avg</th>
-                    <th>Price</th>
-                    <th>Value</th>
-                    <th>PnL</th>
-                    <th>Weight</th>
-                  </tr>
-                </thead>
-                <tbody id="positions"></tbody>
-              </table>
-            </div>
+          <section class="view" id="view-markets">
+            <section class="panel market-table-panel">
+              <div class="panel-heading">
+                <h2>Market Board</h2>
+                <span id="marketUpdated">Waiting for ticks</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Last</th>
+                      <th>Change</th>
+                      <th>Previous Close</th>
+                      <th>Provider</th>
+                      <th>Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody id="marketRows"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
 
-          <section class="panel decisions-panel">
-            <div class="panel-heading">
-              <h2>Agent Decisions</h2>
-              <span id="decisionCount">0 signals</span>
-            </div>
-            <div id="decisions" class="decisions"></div>
+          <section class="view" id="view-agent">
+            <section class="panel decisions-panel">
+              <div class="panel-heading">
+                <h2>Agent Decisions</h2>
+                <span id="decisionCount">0 signals</span>
+              </div>
+              <div id="decisions" class="decisions"></div>
+            </section>
           </section>
 
-          <section class="panel">
-            <div class="panel-heading">
-              <h2>Orders</h2>
-              <span id="orderCount">0 filled</span>
-            </div>
-            <div class="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Time</th>
-                    <th>Side</th>
-                    <th>Symbol</th>
-                    <th>Qty</th>
-                    <th>Price</th>
-                    <th>Notional</th>
-                  </tr>
-                </thead>
-                <tbody id="orders"></tbody>
-              </table>
-            </div>
+          <section class="view" id="view-activity">
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Orders</h2>
+                <span id="orderCount">0 filled</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Time</th>
+                      <th>Side</th>
+                      <th>Symbol</th>
+                      <th>Qty</th>
+                      <th>Price</th>
+                      <th>Notional</th>
+                    </tr>
+                  </thead>
+                  <tbody id="orders"></tbody>
+                </table>
+              </div>
+            </section>
           </section>
         </section>
       </section>
     </main>
-    <script src="/static/app.js"></script>
+    <script src="/static/app.js?v=20260522-live2"></script>
   </body>
 </html>

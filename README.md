@@ -8,6 +8,11 @@ This project is for research, education, and simulation. It is not financial adv
 
 - FastAPI backend for the agent, market data, news, portfolio state, and paper broker.
 - Browser dashboard for watchlist, cash, risk level, auto-run cycles, positions, orders, and agent reasoning.
+- Brokerage-style live terminal:
+  - Watchlist prices refresh automatically.
+  - Portfolio equity, position market values, and unrealized PnL re-mark while the page is open.
+  - Intraday symbol charts use the free Yahoo Finance chart endpoint where available.
+  - Market board, symbol detail, agent decisions, and order activity are separated into tabs.
 - Live data adapters:
   - Finnhub quotes/news if `FINNHUB_API_KEY` is set.
   - Alpha Vantage quotes/history if `ALPHA_VANTAGE_API_KEY` is set.
@@ -98,6 +103,26 @@ For a production-grade version:
 7. Applies risk limits.
 8. Executes simulated buy/sell orders against the latest quote.
 9. Persists portfolio, orders, and reasoning to `data/state.json`.
+
+## Live Dashboard Behavior
+
+The dashboard starts a free-first live mode automatically. It calls `/api/market/snapshot` every 3 seconds, fetches the latest available quotes in parallel, and re-marks the paper portfolio. This is polling, not a true exchange streaming feed, because free data sources usually do not provide reliable second-by-second WebSocket market data.
+
+Useful endpoints:
+
+- `GET /api/market/snapshot` refreshes watchlist quotes and portfolio marks.
+- `GET /api/market/history/SPY?range=1d&interval=1m` returns intraday chart bars.
+- `POST /api/agent/run` runs the AI agent decision cycle.
+
+For a Robinhood-level production feed, add a real-time provider such as Alpaca Market Data, Polygon, IEX Cloud, Finnhub WebSocket, or another licensed market data vendor. Some free tiers are delayed, rate-limited, or restricted for redistribution.
+
+What is necessary for true real-time:
+
+- A licensed streaming market data feed, usually WebSocket-based.
+- API keys and, for some asset classes/exchanges, a paid real-time data subscription.
+- A backend WebSocket/SSE fanout layer so browsers do not directly expose provider secrets.
+- Tick aggregation for charts, because raw ticks need to be transformed into 1s/1m bars.
+- Clear handling for market hours: prices will not move every second after the market is closed, even with a real feed.
 
 ## Safety Boundaries
 
