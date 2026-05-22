@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.indicators import realized_volatility, returns, rsi, sma, stdev
+from app.indicators import ema, realized_volatility, returns, rsi, sma, stdev
 from app.models import NewsItem
 
 
@@ -89,6 +89,36 @@ def momentum_signal(closes: list[float]) -> StrategySignal:
     return StrategySignal("Momentum", score, f"21-day momentum is {direction} at {one_month:.2%}.")
 
 
+def macd_signal(closes: list[float]) -> StrategySignal:
+    fast = ema(closes, 12)
+    slow = ema(closes, 26)
+    if fast is None or slow is None or slow == 0:
+        return StrategySignal("MACD trend", 0.0, "Not enough history for MACD.")
+    macd = fast - slow
+    score = clamp((macd / slow) * 45)
+    direction = "positive" if score >= 0 else "negative"
+    return StrategySignal("MACD trend", score, f"MACD pressure is {direction} at {macd:.2f}.")
+
+
+def breakout_signal(closes: list[float]) -> StrategySignal:
+    if len(closes) < 22:
+        return StrategySignal("Breakout", 0.0, "Not enough history for breakout range.")
+    previous_range = closes[-22:-1]
+    high = max(previous_range)
+    low = min(previous_range)
+    price = closes[-1]
+    if high == low:
+        return StrategySignal("Breakout", 0.0, "Recent range is too flat.")
+    if price > high:
+        score = clamp(((price / high) - 1) * 35)
+        return StrategySignal("Breakout", max(0.15, score), f"Price broke above the recent range high by {(price / high - 1):.2%}.")
+    if price < low:
+        score = clamp(-(((low / price) - 1) * 35))
+        return StrategySignal("Breakout", min(-0.15, score), f"Price broke below the recent range low by {(low / price - 1):.2%}.")
+    location = ((price - low) / (high - low)) - 0.5
+    return StrategySignal("Breakout", clamp(location * 0.35), "Price is inside the recent range.")
+
+
 def bollinger_signal(closes: list[float]) -> StrategySignal:
     mean = sma(closes, 20)
     sigma = stdev(closes, 20)
@@ -135,22 +165,71 @@ def news_sentiment_signal(news: list[NewsItem]) -> StrategySignal:
 def build_signals(closes: list[float], news: list[NewsItem]) -> list[StrategySignal]:
     return [
         moving_average_signal(closes),
+        macd_signal(closes),
         rsi_signal(closes),
         momentum_signal(closes),
         bollinger_signal(closes),
+        breakout_signal(closes),
         volatility_signal(closes),
         news_sentiment_signal(news),
     ]
 
 
-def ensemble_score(signals: list[StrategySignal]) -> float:
-    weights = {
+STRATEGY_PRESETS = {
+    "balanced": {
         "SMA crossover": 0.24,
+        "MACD trend": 0.12,
         "RSI mean reversion": 0.17,
-        "Momentum": 0.22,
-        "Bollinger mean reversion": 0.14,
-        "Volatility filter": 0.10,
-        "News sentiment": 0.13,
-    }
+        "Momentum": 0.18,
+        "Bollinger mean reversion": 0.10,
+        "Breakout": 0.08,
+        "Volatility filter": 0.08,
+        "News sentiment": 0.03,
+    },
+    "trend": {
+        "SMA crossover": 0.28,
+        "MACD trend": 0.22,
+        "RSI mean reversion": 0.05,
+        "Momentum": 0.25,
+        "Bollinger mean reversion": 0.03,
+        "Breakout": 0.12,
+        "Volatility filter": 0.08,
+        "News sentiment": 0.02,
+    },
+    "mean_reversion": {
+        "SMA crossover": 0.10,
+        "MACD trend": 0.05,
+        "RSI mean reversion": 0.32,
+        "Momentum": 0.08,
+        "Bollinger mean reversion": 0.32,
+        "Breakout": 0.03,
+        "Volatility filter": 0.08,
+        "News sentiment": 0.02,
+    },
+    "momentum": {
+        "SMA crossover": 0.18,
+        "MACD trend": 0.17,
+        "RSI mean reversion": 0.05,
+        "Momentum": 0.34,
+        "Bollinger mean reversion": 0.04,
+        "Breakout": 0.14,
+        "Volatility filter": 0.06,
+        "News sentiment": 0.02,
+    },
+    "defensive": {
+        "SMA crossover": 0.18,
+        "MACD trend": 0.10,
+        "RSI mean reversion": 0.16,
+        "Momentum": 0.16,
+        "Bollinger mean reversion": 0.15,
+        "Breakout": 0.05,
+        "Volatility filter": 0.28,
+        "News sentiment": 0.02,
+    },
+}
+
+
+def ensemble_score(signals: list[StrategySignal], preset: str = "balanced") -> float:
+    weights = STRATEGY_PRESETS.get(preset, STRATEGY_PRESETS["balanced"])
     weighted = sum(signal.score * weights.get(signal.name, 0.0) for signal in signals)
     return clamp(weighted)

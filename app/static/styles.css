@@ -265,9 +265,20 @@ textarea {
   padding: 4px;
 }
 
+.segmented.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.segmented.strategy {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .segmented button {
   background: transparent;
   border-color: transparent;
+  font-size: 0.92rem;
+  min-width: 0;
+  padding: 0 8px;
 }
 
 .segmented button.active {

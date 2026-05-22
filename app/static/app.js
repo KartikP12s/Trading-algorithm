@@ -6,6 +6,8 @@ const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 });
 let state = null;
 let quotes = {};
 let selectedRisk = "medium";
+let selectedHorizon = "short";
+let selectedStrategy = "balanced";
 let selectedSymbol = "SPY";
 let selectedRange = "1d";
 let selectedInterval = "1m";
@@ -14,6 +16,9 @@ let liveTimer = null;
 let liveEnabled = true;
 let marketInFlight = false;
 let chartStore = {};
+let configDirty = false;
+let configSaveTimer = null;
+let configSaving = false;
 
 async function api(path, options = {}) {
   const controller = new AbortController();
@@ -71,27 +76,52 @@ async function loadState() {
   render();
 }
 
-async function saveConfig() {
-  const payload = {
+function buildConfigPayload() {
+  return {
     watchlist: $("#watchlist").value
       .split(/[,\n]/)
       .map((symbol) => symbol.trim().toUpperCase())
       .filter(Boolean),
     risk_level: selectedRisk,
+    trading_horizon: selectedHorizon,
+    strategy_preset: selectedStrategy,
+    max_positions: Number($("#maxPositions").value || 8),
     starting_cash: Number($("#startingCash").value || 100000),
     min_trade_value: Number($("#minTrade").value || 250),
     allow_fractional: $("#fractional").checked,
     auto_trade_enabled: $("#autoTrade").checked,
   };
-  state = await api("/api/config", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-  if (!payload.watchlist.includes(selectedSymbol)) {
-    selectedSymbol = payload.watchlist[0] || "SPY";
+}
+
+function scheduleConfigSave() {
+  configDirty = true;
+  if (configSaveTimer) clearTimeout(configSaveTimer);
+  configSaveTimer = setTimeout(() => {
+    saveConfig({ silent: true }).catch((error) => setStatus(error.message));
+  }, 250);
+}
+
+async function saveConfig(options = {}) {
+  const { silent = false } = options;
+  configSaving = true;
+  const payload = {
+    ...buildConfigPayload(),
+  };
+  try {
+    state = await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    configDirty = false;
+    configSaving = false;
+    if (!payload.watchlist.includes(selectedSymbol)) {
+      selectedSymbol = payload.watchlist[0] || "SPY";
+    }
+    if (!silent) setStatus("Config saved.");
+    render();
+  } finally {
+    configSaving = false;
   }
-  setStatus("Config saved.");
-  render();
 }
 
 async function runAgent(dryRun = false) {
@@ -195,6 +225,14 @@ function stopLive() {
   $("#liveStatus").textContent = "Paused";
 }
 
+function agentIntervalMs() {
+  return 30000;
+}
+
+function agentIntervalLabel() {
+  return "30s";
+}
+
 function switchView(view) {
   $$(".tabs [data-view]").forEach((button) => {
     button.classList.toggle("active", button.dataset.view === view);
@@ -220,7 +258,11 @@ async function openMarketSymbol(symbol) {
 function render() {
   if (!state) return;
   const config = state.config;
-  selectedRisk = config.risk_level;
+  if (!configDirty && !configSaving) {
+    selectedRisk = config.risk_level;
+    selectedHorizon = config.trading_horizon || "short";
+    selectedStrategy = config.strategy_preset || "balanced";
+  }
 
   $("#equity").textContent = money.format(state.equity || state.initial_cash || 0);
   $("#cash").textContent = money.format(state.cash || 0);
@@ -232,14 +274,23 @@ function render() {
   $("#unrealizedPnl").className = cssMove(state.unrealized_pnl || 0);
   $("#lastRun").textContent = formatDate(latestHistoryPoint()?.timestamp || state.last_run);
 
-  $("#watchlist").value = (config.watchlist || []).join(", ");
-  $("#startingCash").value = config.starting_cash;
-  $("#minTrade").value = config.min_trade_value;
-  $("#autoTrade").checked = config.auto_trade_enabled;
-  $("#fractional").checked = config.allow_fractional;
+  if (!configDirty && !configSaving) {
+    $("#watchlist").value = (config.watchlist || []).join(", ");
+    $("#startingCash").value = config.starting_cash;
+    $("#minTrade").value = config.min_trade_value;
+    $("#maxPositions").value = config.max_positions || 8;
+    $("#autoTrade").checked = config.auto_trade_enabled;
+    $("#fractional").checked = config.allow_fractional;
+  }
 
   $$("[data-risk]").forEach((button) => {
     button.classList.toggle("active", button.dataset.risk === selectedRisk);
+  });
+  $$("[data-horizon]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.horizon === selectedHorizon);
+  });
+  $$("[data-strategy]").forEach((button) => {
+    button.classList.toggle("active", button.dataset.strategy === selectedStrategy);
   });
 
   renderWatchlist();
@@ -408,7 +459,7 @@ function renderDecisions() {
               <span class="badge ${action}">${action}</span>
               <span class="confidence">${money.format(decision.quote?.price || 0)} - target ${(decision.target_weight * 100).toFixed(2)}%</span>
             </div>
-            <span class="confidence">${(decision.confidence * 100).toFixed(1)}%</span>
+            <span class="confidence">${decision.agent_settings?.horizon || ""} / ${decision.agent_settings?.strategy || ""} / ${(decision.confidence * 100).toFixed(1)}%</span>
           </div>
           <p class="reason">${decision.reason}</p>
           <div class="signal-grid">
@@ -625,6 +676,25 @@ function bindEvents() {
     $$("[data-risk]").forEach((button) => {
       button.classList.toggle("active", button.dataset.risk === selectedRisk);
     });
+    scheduleConfigSave();
+  });
+
+  $("#horizonButtons").addEventListener("click", (event) => {
+    if (!event.target.matches("[data-horizon]")) return;
+    selectedHorizon = event.target.dataset.horizon;
+    $$("[data-horizon]").forEach((button) => {
+      button.classList.toggle("active", button.dataset.horizon === selectedHorizon);
+    });
+    scheduleConfigSave();
+  });
+
+  $("#strategyButtons").addEventListener("click", (event) => {
+    if (!event.target.matches("[data-strategy]")) return;
+    selectedStrategy = event.target.dataset.strategy;
+    $$("[data-strategy]").forEach((button) => {
+      button.classList.toggle("active", button.dataset.strategy === selectedStrategy);
+    });
+    scheduleConfigSave();
   });
 
   $$(".tabs [data-view]").forEach((button) => {
@@ -666,6 +736,12 @@ function bindEvents() {
       setStatus(error.message);
     }
   });
+  ["#maxPositions", "#minTrade", "#startingCash", "#watchlist"].forEach((selector) => {
+    $(selector).addEventListener("change", scheduleConfigSave);
+  });
+  ["#autoTrade", "#fractional"].forEach((selector) => {
+    $(selector).addEventListener("change", scheduleConfigSave);
+  });
   $("#runAgent").addEventListener("click", () => runAgent(false));
   $("#runDry").addEventListener("click", () => runAgent(true));
   $("#resetAgent").addEventListener("click", resetAgent);
@@ -681,9 +757,10 @@ function bindEvents() {
       setStatus("Auto run stopped.");
       return;
     }
-  autoTimer = setInterval(() => runAgent(false), 60000);
-    $("#autoRun").textContent = "Auto On";
-    setStatus("Auto run started. The agent runs every 60 seconds.");
+    const interval = agentIntervalMs();
+    autoTimer = setInterval(() => runAgent(false), interval);
+    $("#autoRun").textContent = `Auto ${agentIntervalLabel()}`;
+    setStatus(`Auto run started. The agent checks the portfolio every ${agentIntervalLabel()}.`);
   });
 
   $("#symbolChart").addEventListener("mousemove", (event) => updateTooltip("symbol", event));

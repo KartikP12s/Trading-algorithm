@@ -11,7 +11,7 @@ def test_strategy_ensemble_returns_bounded_score() -> None:
     signals = build_signals(closes, news)
     score = ensemble_score(signals)
 
-    assert len(signals) == 6
+    assert len(signals) == 8
     assert -1 <= score <= 1
 
 

@@ -4,6 +4,9 @@ from pydantic import BaseModel, Field
 class AgentConfig(BaseModel):
     watchlist: list[str] = Field(default_factory=list)
     risk_level: str = "medium"
+    trading_horizon: str = "short"
+    strategy_preset: str = "balanced"
+    max_positions: int = 8
     starting_cash: float = 100000.0
     min_trade_value: float = 250.0
     allow_fractional: bool = True
@@ -13,6 +16,9 @@ class AgentConfig(BaseModel):
 class ConfigUpdate(BaseModel):
     watchlist: list[str] | None = None
     risk_level: str | None = None
+    trading_horizon: str | None = None
+    strategy_preset: str | None = None
+    max_positions: int | None = None
     starting_cash: float | None = None
     min_trade_value: float | None = None
     allow_fractional: bool | None = None

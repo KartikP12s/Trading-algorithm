@@ -54,6 +54,11 @@ def update_config(update: ConfigUpdate) -> dict:
     updated.watchlist = [symbol.strip().upper() for symbol in updated.watchlist if symbol.strip()]
     if updated.risk_level not in {"low", "medium", "high"}:
         raise HTTPException(status_code=400, detail="risk_level must be low, medium, or high")
+    if updated.trading_horizon not in {"frequent", "short", "medium", "long"}:
+        raise HTTPException(status_code=400, detail="trading_horizon must be frequent, short, medium, or long")
+    if updated.strategy_preset not in {"balanced", "trend", "mean_reversion", "momentum", "defensive"}:
+        raise HTTPException(status_code=400, detail="strategy_preset is invalid")
+    updated.max_positions = max(1, min(25, int(updated.max_positions)))
     state["config"] = updated.model_dump()
     store.save(state)
     return state

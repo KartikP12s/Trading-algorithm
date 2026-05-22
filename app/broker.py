@@ -15,6 +15,7 @@ class PaperBroker:
             position["market_price"] = price
             position["market_value"] = market_value
             position["unrealized_pnl"] = (price - float(position.get("avg_cost", 0.0))) * qty
+            position["highest_price"] = max(float(position.get("highest_price", price)), price)
             unrealized_pnl += float(position["unrealized_pnl"])
             equity += market_value
 
@@ -42,6 +43,9 @@ class PaperBroker:
                 "unrealized_pnl": 0.0,
                 "realized_pnl": 0.0,
                 "weight": 0.0,
+                "opened_at": datetime.now(UTC).isoformat(),
+                "last_trade_at": None,
+                "highest_price": price,
             },
         )
         cash = float(state.get("cash", 0.0))
@@ -58,6 +62,8 @@ class PaperBroker:
             old_cost = current_qty * float(position.get("avg_cost", 0.0))
             position["avg_cost"] = (old_cost + notional) / new_qty
             position["qty"] = new_qty
+            position["last_trade_at"] = datetime.now(UTC).isoformat()
+            position["highest_price"] = max(float(position.get("highest_price", price)), price)
             state["cash"] = cash - notional
         elif side == "sell":
             qty = min(qty, current_qty)
@@ -68,6 +74,7 @@ class PaperBroker:
             realized_delta = (price - avg_cost) * qty
             position["qty"] = current_qty - qty
             position["realized_pnl"] = float(position.get("realized_pnl", 0.0)) + realized_delta
+            position["last_trade_at"] = datetime.now(UTC).isoformat()
             state["realized_pnl"] = float(state.get("realized_pnl", 0.0)) + realized_delta
             realized_by_symbol = state.setdefault("realized_by_symbol", {})
             realized_by_symbol[symbol] = float(realized_by_symbol.get(symbol, 0.0)) + realized_delta
@@ -91,6 +98,7 @@ class PaperBroker:
             order_payload["realized_pnl"] = round(realized_delta, 2)
         else:
             order_payload["realized_pnl"] = 0.0
+        state.setdefault("last_trade_by_symbol", {})[symbol] = order.timestamp
         state.setdefault("orders", []).insert(0, order_payload)
         state["orders"] = state["orders"][:100]
         return order

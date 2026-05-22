@@ -20,15 +20,22 @@ This project is for research, education, and simulation. It is not financial adv
   - Yahoo Finance public endpoints/RSS as a no-key fallback where available.
 - Fake-money execution engine with cash, positions, average cost, realized/unrealized PnL, and order history.
 - Risk controls for low/medium/high sizing, max allocation, minimum trade value, and stop-loss behavior.
+- Agent behavior controls:
+  - Trading style: frequent, short, medium, or long horizon.
+  - Strategy preset: balanced, trend, mean reversion, momentum, or defensive.
+  - Max open positions.
+  - Risk-aware profit targets, stop-losses, trailing exits, cooldowns, and position trimming.
 
 ## Trading Algorithms Included
 
 The first version includes these explainable algorithms:
 
 - SMA crossover: trend following based on short vs. long moving averages.
+- MACD trend: confirms directional pressure through exponential moving averages.
 - RSI mean reversion: detects oversold/overbought pressure.
 - Momentum: recent return strength over configurable lookback windows.
 - Bollinger mean reversion: identifies stretched prices relative to a rolling band.
+- Breakout/range: rewards confirmed moves through recent highs and penalizes breakdowns.
 - Volatility filter: reduces conviction when realized volatility is high.
 - News sentiment: lightweight headline scoring from market/news feeds.
 - Ensemble allocator: combines strategy votes into one score and turns it into target portfolio exposure.
@@ -103,6 +110,31 @@ For a production-grade version:
 7. Applies risk limits.
 8. Executes simulated buy/sell orders against the latest quote.
 9. Persists portfolio, orders, and reasoning to `data/state.json`.
+
+## Agent Controls
+
+The agent is no longer a single generic allocator. Its behavior changes based on user settings:
+
+- `Frequent`: lower conviction threshold, smaller positions, tight profit targets, tight stops, short cooldown.
+- `Short`: active swing-trading behavior with moderate targets and stops.
+- `Medium`: slower, higher-conviction trading with wider targets/stops.
+- `Long`: highest conviction threshold, slower turnover, wider profit/stop bands.
+
+Risk changes how much the agent can allocate and how aggressively it exits:
+
+- `Low`: smaller positions, lower gross exposure, quicker risk exits.
+- `Medium`: balanced allocation and exits.
+- `High`: larger positions, higher exposure, wider stops, larger profit targets.
+
+Strategy presets change the ensemble weights:
+
+- `Balanced`: diversified signal blend.
+- `Trend`: emphasizes moving-average and momentum signals.
+- `Mean reversion`: emphasizes RSI and Bollinger stretch.
+- `Momentum`: emphasizes recent strength and news.
+- `Defensive`: gives extra weight to volatility filtering.
+
+The agent checks automatically every 30 seconds when Auto is enabled. Trading style changes how it interprets signals and manages exits, not how often the process wakes up. User settings auto-save when changed so live refreshes do not revert the selected controls.
 
 ## Live Dashboard Behavior
 

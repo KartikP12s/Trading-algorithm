@@ -7,6 +7,16 @@ def sma(values: list[float], period: int) -> float | None:
     return sum(values[-period:]) / period
 
 
+def ema(values: list[float], period: int) -> float | None:
+    if len(values) < period or period <= 0:
+        return None
+    multiplier = 2 / (period + 1)
+    value = sum(values[:period]) / period
+    for price in values[period:]:
+        value = (price - value) * multiplier + value
+    return value
+
+
 def returns(values: list[float], lookback: int) -> float | None:
     if len(values) <= lookback or values[-lookback - 1] == 0:
         return None

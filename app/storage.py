@@ -23,6 +23,7 @@ DEFAULT_STATE = {
     "realized_pnl": 0.0,
     "realized_by_symbol": {},
     "unrealized_pnl": 0.0,
+    "last_trade_by_symbol": {},
     "last_run": None,
 }
 
