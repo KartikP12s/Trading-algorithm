@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Trading Algorithm AI Agent</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Paper portfolio</p>
+          <h1>AI Trading Agent</h1>
+        </div>
+        <div class="actions">
+          <button id="runDry" class="secondary">Dry Run</button>
+          <button id="runAgent" class="primary">Run Agent</button>
+          <button id="autoRun" class="secondary">Auto Off</button>
+        </div>
+      </header>
+
+      <section class="metrics" aria-label="portfolio metrics">
+        <div class="metric">
+          <span>Equity</span>
+          <strong id="equity">$0</strong>
+        </div>
+        <div class="metric">
+          <span>Cash</span>
+          <strong id="cash">$0</strong>
+        </div>
+        <div class="metric">
+          <span>Total PnL</span>
+          <strong id="pnl">$0</strong>
+        </div>
+        <div class="metric">
+          <span>Last Run</span>
+          <strong id="lastRun">Never</strong>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <aside class="panel controls">
+          <h2>Controls</h2>
+          <label>
+            Watchlist
+            <textarea id="watchlist" rows="4" spellcheck="false"></textarea>
+          </label>
+          <div class="field-row">
+            <label>
+              Starting Cash
+              <input id="startingCash" type="number" min="1000" step="1000" />
+            </label>
+            <label>
+              Min Trade
+              <input id="minTrade" type="number" min="1" step="50" />
+            </label>
+          </div>
+          <fieldset>
+            <legend>Risk</legend>
+            <div class="segmented" id="riskButtons">
+              <button data-risk="low">Low</button>
+              <button data-risk="medium">Medium</button>
+              <button data-risk="high">High</button>
+            </div>
+          </fieldset>
+          <label class="toggle">
+            <input id="autoTrade" type="checkbox" />
+            <span>Auto trade</span>
+          </label>
+          <label class="toggle">
+            <input id="fractional" type="checkbox" />
+            <span>Fractional shares</span>
+          </label>
+          <div class="control-actions">
+            <button id="saveConfig" class="primary">Save</button>
+            <button id="resetAgent" class="danger">Reset Paper Account</button>
+          </div>
+          <p id="status" class="status">Ready.</p>
+        </aside>
+
+        <section class="main-grid">
+          <section class="panel chart-panel">
+            <div class="panel-heading">
+              <h2>Equity Curve</h2>
+              <span id="providerStatus">Providers pending</span>
+            </div>
+            <canvas id="equityChart" width="900" height="220"></canvas>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Positions</h2>
+              <span id="positionCount">0 open</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Symbol</th>
+                    <th>Qty</th>
+                    <th>Avg</th>
+                    <th>Price</th>
+                    <th>Value</th>
+                    <th>PnL</th>
+                    <th>Weight</th>
+                  </tr>
+                </thead>
+                <tbody id="positions"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel decisions-panel">
+            <div class="panel-heading">
+              <h2>Agent Decisions</h2>
+              <span id="decisionCount">0 signals</span>
+            </div>
+            <div id="decisions" class="decisions"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-heading">
+              <h2>Orders</h2>
+              <span id="orderCount">0 filled</span>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Side</th>
+                    <th>Symbol</th>
+                    <th>Qty</th>
+                    <th>Price</th>
+                    <th>Notional</th>
+                  </tr>
+                </thead>
+                <tbody id="orders"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
