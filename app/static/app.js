@@ -140,7 +140,9 @@ async function refreshMarket(force = false) {
     $("#marketUpdated").textContent = `Updated ${formatTime(snapshot.timestamp)}`;
     setStatus(Object.keys(snapshot.errors || {}).length ? "Some symbols could not update." : "Live market data refreshed.");
     render();
-    loadSymbolChart(selectedSymbol);
+    if ($("#view-markets").classList.contains("active")) {
+      loadSymbolChart(selectedSymbol);
+    }
   } catch (error) {
     $("#liveStatus").textContent = "Feed delayed";
     setStatus(error.name === "AbortError" ? "Market refresh timed out. The UI is still usable." : error.message);
@@ -200,6 +202,19 @@ function switchView(view) {
   $$(".view").forEach((panel) => {
     panel.classList.toggle("active", panel.id === `view-${view}`);
   });
+  if (view === "markets") {
+    setTimeout(() => loadSymbolChart(selectedSymbol), 0);
+  }
+  if (view === "overview") {
+    setTimeout(drawEquityChart, 0);
+  }
+}
+
+async function openMarketSymbol(symbol) {
+  selectedSymbol = symbol;
+  switchView("markets");
+  render();
+  await loadSymbolChart(selectedSymbol);
 }
 
 function render() {
@@ -211,6 +226,10 @@ function render() {
   $("#cash").textContent = money.format(state.cash || 0);
   $("#pnl").textContent = money.format(state.total_pnl || 0);
   $("#pnl").className = cssMove(state.total_pnl || 0);
+  $("#realizedPnl").textContent = money.format(state.realized_pnl || 0);
+  $("#realizedPnl").className = cssMove(state.realized_pnl || 0);
+  $("#unrealizedPnl").textContent = money.format(state.unrealized_pnl || 0);
+  $("#unrealizedPnl").className = cssMove(state.unrealized_pnl || 0);
   $("#lastRun").textContent = formatDate(latestHistoryPoint()?.timestamp || state.last_run);
 
   $("#watchlist").value = (config.watchlist || []).join(", ");
@@ -228,6 +247,7 @@ function render() {
   renderMarketRows();
   renderPositions();
   renderOrders();
+  renderProfitLedger();
   renderDecisions();
   drawEquityChart();
 }
@@ -302,7 +322,7 @@ function renderPositions() {
   tbody.innerHTML = positions
     .map(
       (position) => `
-      <tr>
+      <tr data-position-symbol="${position.symbol}" class="position-row">
         <td>${position.symbol}</td>
         <td>${number.format(position.qty)}</td>
         <td>${money.format(position.avg_cost)}</td>
@@ -320,7 +340,7 @@ function renderOrders() {
   $("#orderCount").textContent = `${orders.length} filled`;
   const tbody = $("#orders");
   if (!orders.length) {
-    tbody.innerHTML = `<tr><td class="empty" colspan="6">No orders yet.</td></tr>`;
+    tbody.innerHTML = `<tr><td class="empty" colspan="7">No orders yet.</td></tr>`;
     return;
   }
   tbody.innerHTML = orders
@@ -334,7 +354,36 @@ function renderOrders() {
         <td>${number.format(order.qty)}</td>
         <td>${money.format(order.price)}</td>
         <td>${money.format(order.notional)}</td>
+        <td class="${cssMove(order.realized_pnl || 0)}">${money.format(order.realized_pnl || 0)}</td>
       </tr>`,
+    )
+    .join("");
+}
+
+function renderProfitLedger() {
+  const realized = state.realized_pnl || 0;
+  const unrealized = state.unrealized_pnl || 0;
+  $("#accountRealized").textContent = money.format(realized);
+  $("#accountUnrealized").textContent = money.format(unrealized);
+  $("#accountTotal").textContent = money.format(state.total_pnl || 0);
+  $("#accountRealized").className = cssMove(realized);
+  $("#accountUnrealized").className = cssMove(unrealized);
+  $("#accountTotal").className = cssMove(state.total_pnl || 0);
+
+  const entries = Object.entries(state.realized_by_symbol || {}).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  $("#realizedSummary").textContent = entries.length ? `${entries.length} realized symbols` : "No realized trades";
+  const wrap = $("#profitLedger");
+  if (!entries.length) {
+    wrap.innerHTML = `<div class="empty">Sell a paper position to lock in realized profit or loss.</div>`;
+    return;
+  }
+  wrap.innerHTML = entries
+    .map(
+      ([symbol, value]) => `
+      <div class="ledger-row">
+        <span>${symbol}</span>
+        <strong class="${cssMove(value)}">${money.format(value)}</strong>
+      </div>`,
     )
     .join("");
 }
@@ -441,7 +490,7 @@ function drawAdvancedChart(key, canvas, bars, options) {
     ctx.fillStyle = "#65706d";
     ctx.font = `${15 * dpr}px system-ui`;
     ctx.fillText(options.empty, pad.left, pad.top + 22 * dpr);
-    chartStore[key] = { points: [], canvas, options };
+    chartStore[key] = { points: [], rawBars: bars, canvas, options };
     return;
   }
 
@@ -518,18 +567,42 @@ function drawAdvancedChart(key, canvas, bars, options) {
   ctx.textBaseline = "middle";
   ctx.fillText(priceText, width - pad.right + 16 * dpr, lastY);
 
-  chartStore[key] = { points, canvas, options, pad, plotW, plotH, min, max, dpr };
+  chartStore[key] = { points, rawBars: bars, canvas, options, pad, plotW, plotH, min, max, dpr };
 }
 
 function updateTooltip(key, event) {
-  const chart = chartStore[key];
+  let chart = chartStore[key];
   const tooltip = $(`#${key}Tooltip`);
   if (!chart || !chart.points.length || !tooltip) return;
+  drawAdvancedChart(key, chart.canvas, chart.rawBars, chart.options);
+  chart = chartStore[key];
   const rect = chart.canvas.getBoundingClientRect();
   const x = (event.clientX - rect.left) * chart.dpr;
   const ratio = (x - chart.pad.left) / chart.plotW;
   const index = Math.max(0, Math.min(chart.points.length - 1, Math.round(ratio * (chart.points.length - 1))));
   const point = chart.points[index];
+  const clampedX = chart.pad.left + (index / (chart.points.length - 1)) * chart.plotW;
+  const y = chart.pad.top + (1 - (point.value - chart.min) / (chart.max - chart.min)) * chart.plotH;
+  const ctx = chart.canvas.getContext("2d");
+  ctx.save();
+  ctx.strokeStyle = "rgba(22, 33, 31, 0.55)";
+  ctx.lineWidth = 1 * chart.dpr;
+  ctx.setLineDash([3 * chart.dpr, 4 * chart.dpr]);
+  ctx.beginPath();
+  ctx.moveTo(clampedX, chart.pad.top);
+  ctx.lineTo(clampedX, chart.pad.top + chart.plotH);
+  ctx.moveTo(chart.pad.left, y);
+  ctx.lineTo(chart.pad.left + chart.plotW, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.arc(clampedX, y, 5.5 * chart.dpr, 0, Math.PI * 2);
+  ctx.fillStyle = "#fffdf8";
+  ctx.fill();
+  ctx.strokeStyle = chart.options.stroke;
+  ctx.lineWidth = 2 * chart.dpr;
+  ctx.stroke();
+  ctx.restore();
   tooltip.style.display = "block";
   tooltip.style.left = `${event.clientX - rect.left + 14}px`;
   tooltip.style.top = `${event.clientY - rect.top + 14}px`;
@@ -537,6 +610,10 @@ function updateTooltip(key, event) {
 }
 
 function hideTooltip(key) {
+  const chart = chartStore[key];
+  if (chart?.rawBars) {
+    drawAdvancedChart(key, chart.canvas, chart.rawBars, chart.options);
+  }
   const tooltip = $(`#${key}Tooltip`);
   if (tooltip) tooltip.style.display = "none";
 }
@@ -557,18 +634,19 @@ function bindEvents() {
   $("#watchlistGrid").addEventListener("click", async (event) => {
     const card = event.target.closest("[data-symbol]");
     if (!card) return;
-    selectedSymbol = card.dataset.symbol;
-    render();
-    await loadSymbolChart(selectedSymbol);
+    await openMarketSymbol(card.dataset.symbol);
   });
 
   $("#marketRows").addEventListener("click", async (event) => {
     const row = event.target.closest("[data-symbol]");
     if (!row) return;
-    selectedSymbol = row.dataset.symbol;
-    switchView("overview");
-    render();
-    await loadSymbolChart(selectedSymbol);
+    await openMarketSymbol(row.dataset.symbol);
+  });
+
+  $("#positions").addEventListener("click", async (event) => {
+    const row = event.target.closest("[data-position-symbol]");
+    if (!row) return;
+    await openMarketSymbol(row.dataset.positionSymbol);
   });
 
   $$(".chart-ranges [data-range]").forEach((button) => {

@@ -37,4 +37,6 @@ def test_paper_broker_buy_sell_accounting() -> None:
     assert state["cash"] == 910.0
     assert state["positions"]["SPY"]["qty"] == 1
     assert state["positions"]["SPY"]["realized_pnl"] == 10.0
+    assert state["realized_pnl"] == 10.0
+    assert state["realized_by_symbol"]["SPY"] == 10.0
     assert state["equity"] == 1030.0

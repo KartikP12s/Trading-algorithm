@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Trading Algorithm AI Agent</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260522-live2" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260522-live4" />
   </head>
   <body>
     <main class="shell">
@@ -40,6 +40,14 @@
         <div class="metric">
           <span>Total PnL</span>
           <strong id="pnl">$0</strong>
+        </div>
+        <div class="metric">
+          <span>Realized PnL</span>
+          <strong id="realizedPnl">$0</strong>
+        </div>
+        <div class="metric">
+          <span>Unrealized PnL</span>
+          <strong id="unrealizedPnl">$0</strong>
         </div>
         <div class="metric">
           <span>Last Tick</span>
@@ -89,6 +97,42 @@
 
         <section class="main-grid">
           <section class="view active" id="view-overview">
+            <section class="panel chart-panel portfolio-panel">
+              <div class="panel-heading">
+                <h2>Portfolio Equity</h2>
+                <span id="providerStatus">Providers pending</span>
+              </div>
+              <div class="chart-wrap portfolio-chart-wrap">
+                <canvas id="equityChart" width="1400" height="480"></canvas>
+                <div id="equityTooltip" class="chart-tooltip"></div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-heading">
+                <h2>Positions</h2>
+                <span id="positionCount">0 open</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Qty</th>
+                      <th>Avg</th>
+                      <th>Price</th>
+                      <th>Value</th>
+                      <th>PnL</th>
+                      <th>Weight</th>
+                    </tr>
+                  </thead>
+                  <tbody id="positions"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="view-markets">
             <section class="terminal-grid">
               <section class="panel watchlist-panel">
                 <div class="panel-heading">
@@ -122,42 +166,6 @@
               </section>
             </section>
 
-            <section class="panel chart-panel">
-              <div class="panel-heading">
-                <h2>Portfolio Equity</h2>
-                <span id="providerStatus">Providers pending</span>
-              </div>
-              <div class="chart-wrap compact">
-                <canvas id="equityChart" width="1100" height="300"></canvas>
-                <div id="equityTooltip" class="chart-tooltip"></div>
-              </div>
-            </section>
-
-            <section class="panel">
-              <div class="panel-heading">
-                <h2>Positions</h2>
-                <span id="positionCount">0 open</span>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th>Qty</th>
-                      <th>Avg</th>
-                      <th>Price</th>
-                      <th>Value</th>
-                      <th>PnL</th>
-                      <th>Weight</th>
-                    </tr>
-                  </thead>
-                  <tbody id="positions"></tbody>
-                </table>
-              </div>
-            </section>
-          </section>
-
-          <section class="view" id="view-markets">
             <section class="panel market-table-panel">
               <div class="panel-heading">
                 <h2>Market Board</h2>
@@ -192,6 +200,35 @@
           </section>
 
           <section class="view" id="view-activity">
+            <section class="ledger-grid">
+              <section class="panel">
+                <div class="panel-heading">
+                  <h2>Profit Ledger</h2>
+                  <span id="realizedSummary">No realized trades</span>
+                </div>
+                <div id="profitLedger" class="profit-ledger"></div>
+              </section>
+              <section class="panel">
+                <div class="panel-heading">
+                  <h2>Portfolio Accounting</h2>
+                  <span>Paper account</span>
+                </div>
+                <div class="accounting-grid">
+                  <div>
+                    <span>Realized</span>
+                    <strong id="accountRealized">$0</strong>
+                  </div>
+                  <div>
+                    <span>Unrealized</span>
+                    <strong id="accountUnrealized">$0</strong>
+                  </div>
+                  <div>
+                    <span>Total PnL</span>
+                    <strong id="accountTotal">$0</strong>
+                  </div>
+                </div>
+              </section>
+            </section>
             <section class="panel">
               <div class="panel-heading">
                 <h2>Orders</h2>
@@ -207,6 +244,7 @@
                       <th>Qty</th>
                       <th>Price</th>
                       <th>Notional</th>
+                      <th>Realized</th>
                     </tr>
                   </thead>
                   <tbody id="orders"></tbody>
@@ -217,6 +255,6 @@
         </section>
       </section>
     </main>
-    <script src="/static/app.js?v=20260522-live2"></script>
+    <script src="/static/app.js?v=20260522-live4"></script>
   </body>
 </html>

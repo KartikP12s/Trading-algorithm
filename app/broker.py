@@ -6,6 +6,7 @@ from app.models import Order, Quote
 class PaperBroker:
     def mark_to_market(self, state: dict, quotes: dict[str, Quote]) -> dict:
         equity = float(state.get("cash", 0.0))
+        unrealized_pnl = 0.0
         for symbol, position in state.get("positions", {}).items():
             quote = quotes.get(symbol)
             qty = float(position.get("qty", 0.0))
@@ -14,12 +15,15 @@ class PaperBroker:
             position["market_price"] = price
             position["market_value"] = market_value
             position["unrealized_pnl"] = (price - float(position.get("avg_cost", 0.0))) * qty
+            unrealized_pnl += float(position["unrealized_pnl"])
             equity += market_value
 
         for position in state.get("positions", {}).values():
             position["weight"] = (float(position.get("market_value", 0.0)) / equity) if equity else 0.0
 
         state["equity"] = equity
+        state["unrealized_pnl"] = unrealized_pnl
+        state["realized_pnl"] = float(state.get("realized_pnl", 0.0))
         state["total_pnl"] = equity - float(state.get("initial_cash", 0.0))
         return state
 
@@ -61,8 +65,12 @@ class PaperBroker:
                 return None
             notional = qty * price
             avg_cost = float(position.get("avg_cost", 0.0))
+            realized_delta = (price - avg_cost) * qty
             position["qty"] = current_qty - qty
-            position["realized_pnl"] = float(position.get("realized_pnl", 0.0)) + ((price - avg_cost) * qty)
+            position["realized_pnl"] = float(position.get("realized_pnl", 0.0)) + realized_delta
+            state["realized_pnl"] = float(state.get("realized_pnl", 0.0)) + realized_delta
+            realized_by_symbol = state.setdefault("realized_by_symbol", {})
+            realized_by_symbol[symbol] = float(realized_by_symbol.get(symbol, 0.0)) + realized_delta
             state["cash"] = cash + notional
             if position["qty"] <= 0.000001:
                 positions.pop(symbol, None)
@@ -78,6 +86,11 @@ class PaperBroker:
             notional=round(notional, 2),
             reason=reason,
         )
-        state.setdefault("orders", []).insert(0, order.model_dump())
+        order_payload = order.model_dump()
+        if side == "sell":
+            order_payload["realized_pnl"] = round(realized_delta, 2)
+        else:
+            order_payload["realized_pnl"] = 0.0
+        state.setdefault("orders", []).insert(0, order_payload)
         state["orders"] = state["orders"][:100]
         return order

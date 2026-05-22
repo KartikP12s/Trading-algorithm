@@ -7,6 +7,8 @@ from app.models import AgentConfig
 from app.settings import STATE_FILE, settings
 
 
+OLD_DEFAULT_WATCHLIST = ["SPY", "QQQ", "TLT", "GLD", "AAPL", "MSFT", "NVDA"]
+
 DEFAULT_STATE = {
     "config": AgentConfig(
         watchlist=settings.default_watchlist,
@@ -18,6 +20,9 @@ DEFAULT_STATE = {
     "orders": [],
     "decisions": [],
     "equity_history": [],
+    "realized_pnl": 0.0,
+    "realized_by_symbol": {},
+    "unrealized_pnl": 0.0,
     "last_run": None,
 }
 
@@ -59,4 +64,6 @@ class JsonStateStore:
         merged.update(state)
         config = merged.get("config") or {}
         merged["config"] = AgentConfig(**{**DEFAULT_STATE["config"], **config}).model_dump()
+        if merged["config"].get("watchlist") == OLD_DEFAULT_WATCHLIST:
+            merged["config"]["watchlist"] = settings.default_watchlist
         return merged

@@ -10,6 +10,29 @@ STATE_FILE = DATA_DIR / "state.json"
 
 load_dotenv(ROOT_DIR / ".env")
 
+DEFAULT_MARKET_UNIVERSE = [
+    "SPY",
+    "QQQ",
+    "DIA",
+    "IWM",
+    "TLT",
+    "GLD",
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "META",
+    "GOOGL",
+    "TSLA",
+    "AMD",
+    "AVGO",
+    "JPM",
+    "V",
+    "UNH",
+    "XOM",
+    "COST",
+]
+
 
 def env_float(name: str, default: float) -> float:
     value = os.getenv(name)
@@ -33,7 +56,7 @@ class Settings:
     starting_cash = env_float("STARTING_CASH", 100000.0)
     default_watchlist = env_list(
         "DEFAULT_WATCHLIST",
-        ["SPY", "QQQ", "TLT", "GLD", "AAPL", "MSFT", "NVDA"],
+        DEFAULT_MARKET_UNIVERSE,
     )
     finnhub_api_key = os.getenv("FINNHUB_API_KEY", "")
     alpha_vantage_api_key = os.getenv("ALPHA_VANTAGE_API_KEY", "")
