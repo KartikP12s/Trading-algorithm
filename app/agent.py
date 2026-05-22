@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from app.broker import PaperBroker
 from app.data_providers import MarketDataProvider, NewsProvider
 from app.models import AgentConfig, Quote
+from app.regime import detect_regime
 from app.risk import get_horizon_profile, get_risk_profile
 from app.strategies import build_signals, ensemble_score
 
@@ -39,6 +40,7 @@ class TradingAgent:
         gross_exposure = sum(float(position.get("market_value", 0.0)) for position in state.get("positions", {}).values())
         open_positions = len(state.get("positions", {}))
 
+        analyses = []
         for symbol, quote in quotes.items():
             history = self._history_for_config(symbol, config)
             closes = [bar.close for bar in history]
@@ -49,8 +51,41 @@ class TradingAgent:
             score = ensemble_score(signals, config.strategy_preset)
             positive_confirmations = sum(1 for signal in signals if signal.name != "News sentiment" and signal.score >= 0.12)
             negative_confirmations = sum(1 for signal in signals if signal.name != "News sentiment" and signal.score <= -0.12)
-
             position = state.get("positions", {}).get(symbol, {})
+            qty_held = float(position.get("qty", 0.0))
+            analyses.append(
+                {
+                    "symbol": symbol,
+                    "quote": quote,
+                    "news": news,
+                    "signals": signals,
+                    "score": score,
+                    "positive_confirmations": positive_confirmations,
+                    "negative_confirmations": negative_confirmations,
+                    "regime": detect_regime(closes),
+                    "position": position,
+                    "qty_held": qty_held,
+                }
+            )
+
+        buy_candidates = sorted(
+            [item for item in analyses if item["qty_held"] <= 0],
+            key=lambda item: item["score"],
+            reverse=True,
+        )
+        candidate_ranks = {item["symbol"]: index + 1 for index, item in enumerate(buy_candidates)}
+        analyses.sort(key=lambda item: (0 if item["qty_held"] > 0 else 1, -item["score"]))
+
+        for analysis in analyses:
+            symbol = analysis["symbol"]
+            quote = analysis["quote"]
+            news = analysis["news"]
+            signals = analysis["signals"]
+            score = analysis["score"]
+            positive_confirmations = analysis["positive_confirmations"]
+            negative_confirmations = analysis["negative_confirmations"]
+            regime = analysis["regime"]
+            position = analysis["position"]
             current_weight = float(position.get("weight", 0.0))
             avg_cost = float(position.get("avg_cost", quote.price) or quote.price)
             qty_held = float(position.get("qty", 0.0))
@@ -67,6 +102,9 @@ class TradingAgent:
                 symbol=symbol,
                 positive_confirmations=positive_confirmations,
                 negative_confirmations=negative_confirmations,
+                regime=regime,
+                candidate_rank=candidate_ranks.get(symbol),
+                remaining_slots=max(0, config.max_positions - open_positions),
             )
             target_value = equity * target_weight
             current_value = float(position.get("market_value", 0.0))
@@ -92,7 +130,10 @@ class TradingAgent:
                 if order:
                     if action == "buy" and not had_position:
                         open_positions += 1
+                    if action == "sell" and symbol not in state.get("positions", {}):
+                        open_positions = max(0, open_positions - 1)
                     gross_exposure += order.notional if action == "buy" else -order.notional
+                    gross_exposure = max(0.0, gross_exposure)
 
             decisions.append(
                 {
@@ -108,6 +149,7 @@ class TradingAgent:
                         "positive": positive_confirmations,
                         "negative": negative_confirmations,
                     },
+                    "regime": regime,
                     "agent_settings": {
                         "horizon": config.trading_horizon,
                         "strategy": config.strategy_preset,
@@ -161,12 +203,16 @@ class TradingAgent:
         symbol: str,
         positive_confirmations: int,
         negative_confirmations: int,
+        regime: dict,
+        candidate_rank: int | None,
+        remaining_slots: int,
     ) -> tuple[str, float, str]:
         risk = get_risk_profile(config.risk_level)
         horizon = get_horizon_profile(config.trading_horizon)
         buy_threshold = max(0.02, risk.buy_threshold + horizon.buy_threshold_adjustment)
         sell_threshold = min(-0.02, risk.sell_threshold + horizon.sell_threshold_adjustment)
         max_symbol_weight = min(risk.max_symbol_allocation, risk.max_symbol_allocation * horizon.position_scale)
+        max_symbol_weight *= float(regime.get("risk_multiplier", 1.0))
         qty = float(position.get("qty", 0.0))
         avg_cost = float(position.get("avg_cost", quote.price) or quote.price)
         highest_price = float(position.get("highest_price", quote.price) or quote.price)
@@ -199,13 +245,18 @@ class TradingAgent:
             return "hold", 0.0, f"Cooling down after a recent trade; {config.trading_horizon} mode waits {horizon.cooldown_minutes} minutes."
         if open_positions >= config.max_positions:
             return "hold", 0.0, f"Max positions reached ({config.max_positions}); no new entry."
+        if candidate_rank is not None and remaining_slots > 0 and candidate_rank > remaining_slots:
+            return "hold", 0.0, f"Portfolio optimizer skipped this entry; rank {candidate_rank} is outside the {remaining_slots} open slot(s)."
         if equity > 0 and (gross_exposure / equity) >= risk.max_gross_exposure:
             return "hold", 0.0, f"Gross exposure cap reached for {config.risk_level} risk."
         required_confirmations = 2 if config.trading_horizon in {"frequent", "short"} else 3
+        required_confirmations += int(regime.get("confirmation_bonus", 0))
+        if regime.get("name") == "downtrend" and config.strategy_preset not in {"mean_reversion", "defensive"}:
+            return "hold", 0.0, f"No entry: {regime.get('label', 'Downtrend')} detected; waiting for stronger conditions."
         if score >= buy_threshold and positive_confirmations >= required_confirmations:
             confidence = min(1.0, max(0.25, abs(score)))
             target_weight = max_symbol_weight * confidence
-            return "buy", target_weight, f"Entry: {config.strategy_preset} score {score:.2f} cleared {buy_threshold:.2f} with {positive_confirmations} confirmations."
+            return "buy", target_weight, f"Entry: {config.strategy_preset} score {score:.2f} cleared {buy_threshold:.2f} with {positive_confirmations} confirmations in {regime.get('label', 'current')} regime."
         if score >= buy_threshold:
             return "hold", 0.0, f"No entry: score {score:.2f} cleared threshold, but only {positive_confirmations}/{required_confirmations} confirmations agreed."
         return "hold", 0.0, f"No entry: score {score:.2f} is below buy threshold {buy_threshold:.2f}; {positive_confirmations} positive confirmations."

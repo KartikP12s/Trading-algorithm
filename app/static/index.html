@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Trading Algorithm AI Agent</title>
-    <link rel="stylesheet" href="/static/styles.css?v=20260522-agent2" />
+    <link rel="stylesheet" href="/static/styles.css?v=20260522-agent3" />
   </head>
   <body>
     <main class="shell">
@@ -213,6 +213,34 @@
           </section>
 
           <section class="view" id="view-agent">
+            <section class="panel backtest-panel">
+              <div class="panel-heading">
+                <h2>Strategy Validation</h2>
+                <span id="backtestStatus">Not run</span>
+              </div>
+              <div class="validation-actions">
+                <button id="runBacktest" class="primary">Run Backtest</button>
+                <span>Uses available Yahoo historical prices, current risk/style/algorithm settings, 5 bps slippage.</span>
+              </div>
+              <div id="backtestSummary" class="validation-grid"></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th>Regime</th>
+                      <th>Return</th>
+                      <th>Win Rate</th>
+                      <th>Sharpe</th>
+                      <th>Drawdown</th>
+                      <th>Trades</th>
+                      <th>Turnover</th>
+                    </tr>
+                  </thead>
+                  <tbody id="backtestRows"></tbody>
+                </table>
+              </div>
+            </section>
             <section class="panel decisions-panel">
               <div class="panel-heading">
                 <h2>Agent Decisions</h2>
@@ -278,6 +306,6 @@
         </section>
       </section>
     </main>
-    <script src="/static/app.js?v=20260522-agent2"></script>
+    <script src="/static/app.js?v=20260522-agent3"></script>
   </body>
 </html>

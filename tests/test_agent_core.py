@@ -1,5 +1,7 @@
 from app.broker import PaperBroker
-from app.models import NewsItem, Quote
+from app.backtesting import run_symbol_backtest
+from app.models import AgentConfig, Bar, NewsItem, Quote
+from app.regime import detect_regime
 from app.risk import target_allocation
 from app.strategies import build_signals, ensemble_score
 
@@ -40,3 +42,26 @@ def test_paper_broker_buy_sell_accounting() -> None:
     assert state["realized_pnl"] == 10.0
     assert state["realized_by_symbol"]["SPY"] == 10.0
     assert state["equity"] == 1030.0
+
+
+def test_regime_and_backtest_metrics_are_available() -> None:
+    bars = [
+        Bar(timestamp=f"2026-01-{(index % 28) + 1:02d}", close=100 + index * 0.4)
+        for index in range(140)
+    ]
+    config = AgentConfig(
+        watchlist=["TEST"],
+        risk_level="medium",
+        trading_horizon="short",
+        strategy_preset="trend",
+        min_trade_value=10,
+    )
+
+    regime = detect_regime([bar.close for bar in bars])
+    result = run_symbol_backtest("TEST", bars, config)
+
+    assert regime["name"] in {"uptrend", "mixed", "high_volatility", "choppy"}
+    assert result["status"] == "ok"
+    assert "sharpe" in result["metrics"]
+    assert "max_drawdown" in result["metrics"]
+    assert "turnover" in result["metrics"]

@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.agent import TradingAgent
+from app.backtesting import run_symbol_backtest, run_walk_forward, summarize_portfolio_backtests
 from app.broker import PaperBroker
 from app.data_providers import MarketDataProvider, NewsProvider
 from app.models import AgentConfig, ConfigUpdate, RunRequest
@@ -77,6 +78,54 @@ def run_agent(request: RunRequest) -> dict:
 def reset_agent() -> dict:
     current_config = AgentConfig(**store.load()["config"])
     return store.reset(current_config)
+
+
+@app.get("/api/agent/backtest")
+def backtest_agent(
+    symbols: str | None = None,
+    range_value: str = Query("1y", alias="range"),
+) -> dict:
+    state = store.load()
+    config = AgentConfig(**state["config"])
+    selected = (
+        [symbol.strip().upper() for symbol in symbols.split(",") if symbol.strip()]
+        if symbols
+        else [symbol.strip().upper() for symbol in config.watchlist if symbol.strip()]
+    )
+    selected = selected[:20]
+    range_value = range_value if range_value in {"6mo", "1y"} else "1y"
+
+    def fetch_history(symbol: str):
+        bars = agent.market_data.get_intraday_history(symbol, range_value=range_value, interval="1d")
+        if not bars:
+            bars = agent.market_data.get_history(symbol)
+        return symbol, bars
+
+    histories = {}
+    errors = {}
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(selected)))) as executor:
+        futures = [executor.submit(fetch_history, symbol) for symbol in selected]
+        for future in as_completed(futures):
+            try:
+                symbol, bars = future.result()
+                histories[symbol] = bars
+            except RuntimeError as exc:
+                errors["unknown"] = str(exc)
+
+    results = [
+        run_symbol_backtest(symbol, histories.get(symbol, []), config, starting_cash=float(config.starting_cash))
+        for symbol in selected
+    ]
+    walk_forward = [run_walk_forward(symbol, histories.get(symbol, []), config) for symbol in selected]
+    return {
+        "timestamp": datetime.now(UTC).isoformat(),
+        "range": range_value,
+        "settings": config.model_dump(),
+        "summary": summarize_portfolio_backtests(results, walk_forward),
+        "symbols": results,
+        "walk_forward": walk_forward,
+        "errors": errors,
+    }
 
 
 @app.get("/api/quote/{symbol}")

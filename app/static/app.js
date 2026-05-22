@@ -19,6 +19,8 @@ let chartStore = {};
 let configDirty = false;
 let configSaveTimer = null;
 let configSaving = false;
+let backtest = null;
+let backtestRunning = false;
 
 async function api(path, options = {}) {
   const controller = new AbortController();
@@ -59,7 +61,7 @@ function cssMove(value) {
 }
 
 function setBusy(isBusy) {
-  ["#runAgent", "#runDry", "#saveConfig", "#resetAgent"].forEach((id) => {
+  ["#runAgent", "#runDry", "#saveConfig", "#resetAgent", "#runBacktest"].forEach((id) => {
     const button = $(id);
     if (button) button.disabled = isBusy;
   });
@@ -139,6 +141,27 @@ async function runAgent(dryRun = false) {
   } catch (error) {
     setStatus(error.name === "AbortError" ? "Agent request timed out." : error.message);
   } finally {
+    setBusy(false);
+  }
+}
+
+async function runBacktest() {
+  setBusy(true);
+  backtestRunning = true;
+  $("#backtestStatus").textContent = "Running";
+  setStatus("Backtest running against historical prices...");
+  renderBacktest();
+  try {
+    await saveConfig({ silent: true });
+    backtest = await api("/api/agent/backtest?range=1y", { timeout: 45000 });
+    $("#backtestStatus").textContent = `Validated ${backtest.summary?.symbols || 0} symbols`;
+    setStatus("Backtest complete. Review return, drawdown, Sharpe, win rate, and turnover before trusting a setup.");
+    renderBacktest();
+  } catch (error) {
+    $("#backtestStatus").textContent = "Failed";
+    setStatus(error.name === "AbortError" ? "Backtest timed out. Try fewer symbols." : error.message);
+  } finally {
+    backtestRunning = false;
     setBusy(false);
   }
 }
@@ -300,6 +323,7 @@ function render() {
   renderOrders();
   renderProfitLedger();
   renderDecisions();
+  renderBacktest();
   drawEquityChart();
 }
 
@@ -451,6 +475,7 @@ function renderDecisions() {
     .map((decision) => {
       const action = (decision.action || "hold").toLowerCase();
       const signals = decision.signals || [];
+      const regime = decision.regime?.label || "Regime pending";
       return `
         <article class="decision">
           <div class="decision-head">
@@ -459,7 +484,7 @@ function renderDecisions() {
               <span class="badge ${action}">${action}</span>
               <span class="confidence">${money.format(decision.quote?.price || 0)} - target ${(decision.target_weight * 100).toFixed(2)}%</span>
             </div>
-            <span class="confidence">${decision.agent_settings?.horizon || ""} / ${decision.agent_settings?.strategy || ""} / ${(decision.confidence * 100).toFixed(1)}%</span>
+            <span class="confidence">${decision.agent_settings?.horizon || ""} / ${decision.agent_settings?.strategy || ""} / ${regime} / ${(decision.confidence * 100).toFixed(1)}%</span>
           </div>
           <p class="reason">${decision.reason}</p>
           <div class="signal-grid">
@@ -474,6 +499,54 @@ function renderDecisions() {
               .join("")}
           </div>
         </article>`;
+    })
+    .join("");
+}
+
+function renderBacktest() {
+  const summaryWrap = $("#backtestSummary");
+  const rows = $("#backtestRows");
+  if (!summaryWrap || !rows) return;
+  if (backtestRunning) {
+    summaryWrap.innerHTML = `<div class="empty">Testing current agent settings across the watchlist...</div>`;
+    rows.innerHTML = `<tr><td class="empty" colspan="8">Backtest in progress.</td></tr>`;
+    return;
+  }
+  if (!backtest) {
+    summaryWrap.innerHTML = `<div class="empty">Run a backtest before trusting a new risk, style, or algorithm setup.</div>`;
+    rows.innerHTML = `<tr><td class="empty" colspan="8">No validation results yet.</td></tr>`;
+    return;
+  }
+  const summary = backtest.summary || {};
+  summaryWrap.innerHTML = `
+    <div><span>Avg Return</span><strong class="${cssMove(summary.average_return)}">${((summary.average_return || 0) * 100).toFixed(2)}%</strong></div>
+    <div><span>Avg Sharpe</span><strong class="${cssMove(summary.average_sharpe)}">${Number(summary.average_sharpe || 0).toFixed(2)}</strong></div>
+    <div><span>Avg Win Rate</span><strong>${((summary.average_win_rate || 0) * 100).toFixed(1)}%</strong></div>
+    <div><span>Worst Drawdown</span><strong class="red">${((summary.worst_drawdown || 0) * 100).toFixed(2)}%</strong></div>
+    <div><span>Top Ranked</span><strong>${(summary.best_symbols || []).join(", ") || "-"}</strong></div>
+    <div><span>Walk-Forward Passes</span><strong>${summary.walk_forward_passes || 0}</strong></div>
+  `;
+  const results = backtest.symbols || [];
+  if (!results.length) {
+    rows.innerHTML = `<tr><td class="empty" colspan="8">No symbols returned validation data.</td></tr>`;
+    return;
+  }
+  rows.innerHTML = results
+    .map((result) => {
+      const metrics = result.metrics || {};
+      const totalReturn = metrics.total_return || 0;
+      const drawdown = metrics.max_drawdown || 0;
+      return `
+        <tr>
+          <td>${result.symbol}</td>
+          <td>${result.regime?.label || result.status}</td>
+          <td class="${cssMove(totalReturn)}">${(totalReturn * 100).toFixed(2)}%</td>
+          <td>${((metrics.win_rate || 0) * 100).toFixed(1)}%</td>
+          <td class="${cssMove(metrics.sharpe || 0)}">${Number(metrics.sharpe || 0).toFixed(2)}</td>
+          <td class="${cssMove(drawdown)}">${(drawdown * 100).toFixed(2)}%</td>
+          <td>${metrics.trades || 0}</td>
+          <td>${Number(metrics.turnover || 0).toFixed(2)}x</td>
+        </tr>`;
     })
     .join("");
 }
@@ -744,6 +817,7 @@ function bindEvents() {
   });
   $("#runAgent").addEventListener("click", () => runAgent(false));
   $("#runDry").addEventListener("click", () => runAgent(true));
+  $("#runBacktest").addEventListener("click", runBacktest);
   $("#resetAgent").addEventListener("click", resetAgent);
   $("#liveToggle").addEventListener("click", () => {
     if (liveEnabled) stopLive();
