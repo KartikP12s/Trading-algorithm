@@ -1,5 +1,6 @@
 from app.broker import PaperBroker
 from app.backtesting import run_symbol_backtest
+from app.agent import TradingAgent
 from app.models import AgentConfig, Bar, NewsItem, Quote
 from app.regime import detect_regime
 from app.risk import target_allocation
@@ -65,3 +66,66 @@ def test_regime_and_backtest_metrics_are_available() -> None:
     assert "sharpe" in result["metrics"]
     assert "max_drawdown" in result["metrics"]
     assert "turnover" in result["metrics"]
+
+
+def test_high_risk_frequent_choppy_mode_can_enter_with_two_confirmations() -> None:
+    agent = TradingAgent(market_data=None, news_provider=None, broker=PaperBroker())
+    config = AgentConfig(risk_level="high", trading_horizon="frequent", strategy_preset="balanced")
+    quote = Quote(symbol="TSLA", price=425.0, timestamp="2026-05-22T15:30:00+00:00")
+    regime = {
+        "name": "choppy",
+        "label": "Choppy range",
+        "risk_multiplier": 0.80,
+        "confirmation_bonus": 1,
+    }
+
+    action, target_weight, reason = agent._policy_decision(
+        config=config,
+        score=0.05,
+        quote=quote,
+        position={},
+        state={"positions": {}, "cash": 100000.0},
+        current_weight=0.0,
+        gross_exposure=0.0,
+        equity=100000.0,
+        open_positions=0,
+        symbol="TSLA",
+        positive_confirmations=2,
+        negative_confirmations=0,
+        regime=regime,
+    )
+
+    assert action == "buy"
+    assert target_weight > 0.07
+    assert "Choppy range" in reason
+
+
+def test_high_risk_frequent_allows_strong_one_confirmation_scalp() -> None:
+    agent = TradingAgent(market_data=None, news_provider=None, broker=PaperBroker())
+    config = AgentConfig(risk_level="high", trading_horizon="frequent", strategy_preset="balanced")
+    quote = Quote(symbol="XOM", price=155.0, timestamp="2026-05-22T15:30:00+00:00")
+    regime = {
+        "name": "mixed",
+        "label": "Mixed",
+        "risk_multiplier": 0.90,
+        "confirmation_bonus": 0,
+    }
+
+    action, target_weight, _reason = agent._policy_decision(
+        config=config,
+        score=0.09,
+        quote=quote,
+        position={},
+        state={"positions": {}, "cash": 100000.0},
+        current_weight=0.0,
+        gross_exposure=0.0,
+        equity=100000.0,
+        open_positions=0,
+        symbol="XOM",
+        positive_confirmations=1,
+        negative_confirmations=0,
+        regime=regime,
+    )
+
+    assert action == "buy"
+    assert target_weight > 0.08

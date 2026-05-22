@@ -68,12 +68,6 @@ class TradingAgent:
                 }
             )
 
-        buy_candidates = sorted(
-            [item for item in analyses if item["qty_held"] <= 0],
-            key=lambda item: item["score"],
-            reverse=True,
-        )
-        candidate_ranks = {item["symbol"]: index + 1 for index, item in enumerate(buy_candidates)}
         analyses.sort(key=lambda item: (0 if item["qty_held"] > 0 else 1, -item["score"]))
 
         for analysis in analyses:
@@ -103,8 +97,6 @@ class TradingAgent:
                 positive_confirmations=positive_confirmations,
                 negative_confirmations=negative_confirmations,
                 regime=regime,
-                candidate_rank=candidate_ranks.get(symbol),
-                remaining_slots=max(0, config.max_positions - open_positions),
             )
             target_value = equity * target_weight
             current_value = float(position.get("market_value", 0.0))
@@ -124,8 +116,8 @@ class TradingAgent:
                 reason = f"{reason} {sizing_reason}"
 
             order = None
+            had_position = qty_held > 0
             if action in {"buy", "sell"} and config.auto_trade_enabled and not dry_run:
-                had_position = qty_held > 0
                 order = self.broker.execute_order(state, symbol, action, order_qty, quote.price, reason)
                 if order:
                     if action == "buy" and not had_position:
@@ -134,6 +126,14 @@ class TradingAgent:
                         open_positions = max(0, open_positions - 1)
                     gross_exposure += order.notional if action == "buy" else -order.notional
                     gross_exposure = max(0.0, gross_exposure)
+            elif action in {"buy", "sell"} and dry_run:
+                projected_notional = order_qty * quote.price
+                if action == "buy" and not had_position:
+                    open_positions += 1
+                if action == "sell" and had_position and order_qty >= qty_held:
+                    open_positions = max(0, open_positions - 1)
+                gross_exposure += projected_notional if action == "buy" else -projected_notional
+                gross_exposure = max(0.0, gross_exposure)
 
             decisions.append(
                 {
@@ -204,8 +204,6 @@ class TradingAgent:
         positive_confirmations: int,
         negative_confirmations: int,
         regime: dict,
-        candidate_rank: int | None,
-        remaining_slots: int,
     ) -> tuple[str, float, str]:
         risk = get_risk_profile(config.risk_level)
         horizon = get_horizon_profile(config.trading_horizon)
@@ -245,16 +243,29 @@ class TradingAgent:
             return "hold", 0.0, f"Cooling down after a recent trade; {config.trading_horizon} mode waits {horizon.cooldown_minutes} minutes."
         if open_positions >= config.max_positions:
             return "hold", 0.0, f"Max positions reached ({config.max_positions}); no new entry."
-        if candidate_rank is not None and remaining_slots > 0 and candidate_rank > remaining_slots:
-            return "hold", 0.0, f"Portfolio optimizer skipped this entry; rank {candidate_rank} is outside the {remaining_slots} open slot(s)."
         if equity > 0 and (gross_exposure / equity) >= risk.max_gross_exposure:
             return "hold", 0.0, f"Gross exposure cap reached for {config.risk_level} risk."
         required_confirmations = 2 if config.trading_horizon in {"frequent", "short"} else 3
-        required_confirmations += int(regime.get("confirmation_bonus", 0))
+        confirmation_bonus = int(regime.get("confirmation_bonus", 0))
+        if config.trading_horizon == "frequent" and config.risk_level == "high" and regime.get("name") == "choppy":
+            confirmation_bonus = 0
+        required_confirmations += confirmation_bonus
+        if (
+            config.trading_horizon == "frequent"
+            and config.risk_level == "high"
+            and regime.get("name") not in {"downtrend", "high_volatility"}
+            and score >= buy_threshold * 2
+        ):
+            required_confirmations = min(required_confirmations, 1)
         if regime.get("name") == "downtrend" and config.strategy_preset not in {"mean_reversion", "defensive"}:
             return "hold", 0.0, f"No entry: {regime.get('label', 'Downtrend')} detected; waiting for stronger conditions."
         if score >= buy_threshold and positive_confirmations >= required_confirmations:
-            confidence = min(1.0, max(0.25, abs(score)))
+            confidence_floor = 0.25
+            if config.trading_horizon == "frequent":
+                confidence_floor = 0.35
+            if config.trading_horizon == "frequent" and config.risk_level == "high":
+                confidence_floor = 0.55
+            confidence = min(1.0, max(confidence_floor, abs(score)))
             target_weight = max_symbol_weight * confidence
             return "buy", target_weight, f"Entry: {config.strategy_preset} score {score:.2f} cleared {buy_threshold:.2f} with {positive_confirmations} confirmations in {regime.get('label', 'current')} regime."
         if score >= buy_threshold:

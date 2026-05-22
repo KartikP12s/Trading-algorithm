@@ -107,9 +107,24 @@ def run_symbol_backtest(
                 highest_price = 0.0
 
         if qty <= 0:
-            confirmations_needed = required_confirmations + int(regime["confirmation_bonus"])
+            confirmation_bonus = int(regime["confirmation_bonus"])
+            if config.trading_horizon == "frequent" and config.risk_level == "high" and regime["name"] == "choppy":
+                confirmation_bonus = 0
+            confirmations_needed = required_confirmations + confirmation_bonus
+            if (
+                config.trading_horizon == "frequent"
+                and config.risk_level == "high"
+                and regime["name"] not in {"downtrend", "high_volatility"}
+                and score >= buy_threshold * 2
+            ):
+                confirmations_needed = min(confirmations_needed, 1)
             if score >= buy_threshold and positive >= confirmations_needed and regime["name"] != "downtrend":
-                confidence = min(1.0, max(0.25, abs(score)))
+                confidence_floor = 0.25
+                if config.trading_horizon == "frequent":
+                    confidence_floor = 0.35
+                if config.trading_horizon == "frequent" and config.risk_level == "high":
+                    confidence_floor = 0.55
+                confidence = min(1.0, max(confidence_floor, abs(score)))
                 target_weight = max_symbol_weight * confidence * float(regime["risk_multiplier"])
                 target_value = min(cash, equity * target_weight)
                 if target_value >= config.min_trade_value:
